@@ -13,21 +13,23 @@ Rules (Andreas' design):
   2% of the total value each, at random points.
 - Your resource is your party gold. Your real gold is set aside when a battle
   starts and given back when it ends (or whenever you leave the map).
+- Monster-on-monster hits are divided only by the target's resistance to the
+  attack's element (MAW also divides them by physical resistance; not here).
 - Every 10 s each side earns (party-level C-tier price) x sqrt(control/2)
   (the AI's times its income modifier, 0-500%, default 100%, set in the panel),
   where control is the share of the reachable floor closer to one of its units
-  than to an enemy unit AND within firing range of it. Funds also earn 3%.
+  than to an enemy unit AND within firing range of it. Funds also earn 10%.
 - Auto-spawn starts on: every 10 s, a random monster for 75% of your gold, at
   the party (change it in the panel).
 - The AI buys a random monster every 15 s, and when one of your monsters dies
   near your units, spawns one there. Each time it spends a random share between
   1% and min(100%, 300% - 3 x its own control) of its funds.
-- Each side gets its own set of monster types for random spawns (a family is
-  never on both sides), sized to the game's free palette slots so nothing
-  shows grey. Your monsters get a small collision radius so you can squeeze
+- Each side gets 5 monster families (one half of C.TEAMS, at random): random
+  spawns and the panel only use those. Their palettes are loaded at the start
+  so they don't show grey. Your monsters get a small collision radius so you can squeeze
   past them. Buys that can't spawn (map full) cost nothing.
 - Monsters with no ranged attack in their original data (MAW's own test: no
-  missile, no second attack, no spells) get double HP.
+  missile, no second attack, no spells) get 25% more HP.
 - Prices: sqrt(HP x damage) at the chosen level and tier, current difficulty.
 - No XP, no drops, no map-clear reward while a battle runs.
 - If the party dies, it goes through the normal death trip and is sent straight
@@ -53,8 +55,10 @@ B.Config = {
 	AI_SPEND_SLOPE = 3,			-- ...and min(1, SLOPE x (1 - its control))
 	RANGE = 5000,				-- firing range for map control (game units)
 	SAMPLE_STEP = 384,			-- spacing of the reachable-floor sample grid
-	INTEREST = 0.03,			-- interest on held funds per income tick
+	INTEREST = 0.10,			-- interest on held funds per income tick (every 10 s)
 	INTEREST_AI = true,
+	ELEMENTAL_HITS = true,		-- battle rule: monster-on-monster hits use only the
+								-- resistance matching the attack's element (see below)
 	AI_INCOME_PCT = 100,		-- default AI income modifier (difficulty); the panel sets 0-500%
 	PARTY_VALUE_UNITS = 15,		-- party worth = this many monsters...
 	PARTY_VALUE_TIER = 3,		-- ...of this tier (1 = A, 2 = B, 3 = C) at party level
@@ -64,7 +68,7 @@ B.Config = {
 	AI_ASSET_SHARE = 0.5,		-- the map's own monsters count at this share of their price
 	START_CHUNK_MIN = 0.02,		-- starting armies (both sides): each monster costs
 	START_CHUNK_MAX = 0.02,		-- 2% of the total value
-	MELEE_HP_MULT = 2,			-- HP for monsters with no ranged attack in their original data
+	MELEE_HP_MULT = 1.25,		-- HP for monsters with no ranged attack in their original data
 	TOWER_IDS = {144},			-- Malevolent Boulder C
 	TOWER_COUNT = 9,
 	TOWER_RING = 700,
@@ -89,16 +93,28 @@ B.Config = {
 	PALETTE_RESERVE = 8,		-- palette slots kept free for spell effects and manual buys
 	PALETTE_FALLBACK = 8,		-- palettes per side if the game's palette table can't be read
 	KEEP_COMPLETED = true,
+	-- The two teams: a loop of 10 families where each beats the next (its main
+	-- attack hits the next one's low resistance, 15 or less, and it resists the
+	-- next one's attack at 30 or more / immune), split alternately so every
+	-- monster beats one enemy type and is beaten by another:
+	--   Unicorn > Medusa Enchantress > Acidic Ooze > Terror > Specter > Sylph >
+	--   Sapphire Ooze > Juggernaut > Queen Medusa > Fire Spirit > (Unicorn)
+	-- Each battle you get one half at random, the AI the other. Tier-A ids.
+	TEAMS = {
+		{109, 589, 268, 310, 298},	-- Unicorn, Acidic Ooze, Specter, Sapphire Ooze, Queen Medusa
+		{574, 151, 244, 157, 529},	-- Medusa Enchantress, Terror, Sylph, Juggernaut, Fire Spirit
+	},
 	-- monster families you can buy and that spawn at random: MAW's dimension-map
 	-- pool for indoor maps (possibleMonstersIn in zzMaw-Maps.lua; tier-A ids).
-	-- No peasants, guards or other filler. Set to nil to allow every family.
+	-- No peasants, guards or other filler; treants (451) taken out too.
+	-- Set to nil to allow every family.
 	FAMILIES = {7,10,13,16,31,34,37,40,52,55,73,76,79,82,85,88,91,
 		94,100,103,106,109,112,115,118,121,124,127,130,133,
 		139,142,148,151,154,157,160,169,172,175,181,184,187,
 		193,196,202,205,208,211,214,217,220,226,229,232,235,
 		238,241,244,253,256,259,262,265,268,271,274,277,280,
 		283,286,289,292,295,298,301,304,307,310,388,391,397,
-		400,403,406,409,412,415,418,421,424,427,448,451,454,
+		400,403,406,409,412,415,418,421,424,427,448,454,
 		457,475,478,481,484,487,490,493,496,499,502,505,511,
 		517,520,523,526,529,532,535,538,541,544,547,550,553,
 		556,559,562,565,568,571,574,580,583,586,589,592,601,
@@ -837,33 +853,33 @@ function B.WouldBeGrey(id)
 	return false
 end
 
+-- each side's 5 families (one half of C.TEAMS, picked at random at battle start)
+function B.TeamFamilies(side)
+	local s = S()
+	return s and s.teamFam and s.teamFam[side]
+end
+
 function B.BuildRosters()
 	local s = S()
 	local loaded, free = loadedPalettes()
 	local trusted = next(loaded) ~= nil
+	local k = math.random(2)
+	s.teamFam = {[PLAYER] = C.TEAMS[k], [AI] = C.TEAMS[3 - k]}
 	local roster, owner = {[PLAYER] = {}, [AI] = {}}, {}
-	local isFamily = {}
-	for _, f in ipairs(B.Families()) do
-		isFamily[f.B - 1] = true
+	for _, side in ipairs{PLAYER, AI} do
+		for _, a in ipairs(s.teamFam[side]) do
+			owner[a] = side
+		end
 	end
-	for _, id in ipairs(C.TOWER_IDS) do
-		owner[familyA(id)] = PLAYER	-- boulders: never in a random set
-		isFamily[familyA(id)] = nil
-	end
-	-- the AI owns the families already on the map
+	-- check the palette table against what's on the map
 	local seen = {}
 	for i = 0, Map.Monsters.High do
 		local mon = Map.Monsters[i]
-		if alive(mon) and sideOf(mon) == AI and not seen[mon.Id] then
+		if alive(mon) and not seen[mon.Id] then
 			seen[mon.Id] = true
-			local a = familyA(mon.Id)
-			owner[a] = AI
-			if isFamily[a] then
-				roster[AI][#roster[AI] + 1] = mon.Id
-			end
 			for _, p in ipairs(B.TypePalettes(mon.Id)) do
 				if not loaded[p] then
-					trusted = false	-- the table doesn't look like what's on the map
+					trusted = false
 				end
 			end
 		end
@@ -874,54 +890,30 @@ function B.BuildRosters()
 	else
 		per, loaded = C.PALETTE_FALLBACK, {}
 	end
-	per = math.max(per, 2)
-
-	local fams = {}
-	for _, f in ipairs(B.Families()) do
-		if isFamily[f.B - 1] then
-			fams[#fams + 1] = f.B - 1
-		end
-	end
-	for i = #fams, 2, -1 do
-		local j = math.random(i)
-		fams[i], fams[j] = fams[j], fams[i]
-	end
+	per = math.max(per, 5)
+	-- every family gets its B tier first, then A, then C, while palettes last
 	local used, counted = {[PLAYER] = 0, [AI] = 0}, {}
-	for _, a in ipairs(fams) do
-		local side = owner[a] or ((used[PLAYER] <= used[AI]) and PLAYER or AI)
-		for t = 0, 2 do
-			local id = a + t
-			if not table.find(roster[side], id) then
+	for _, t in ipairs{1, 0, 2} do
+		for _, side in ipairs{PLAYER, AI} do
+			for _, a in ipairs(s.teamFam[side]) do
+				local id = a + t
 				local new = {}
 				for _, p in ipairs(B.TypePalettes(id)) do
 					if not loaded[p] and not counted[p] then
 						new[#new + 1] = p
 					end
 				end
-				if used[side] + #new <= per then
+				if t == 1 or used[side] + #new <= per then
 					used[side] = used[side] + #new
 					for _, p in ipairs(new) do
 						counted[p] = true
 					end
 					roster[side][#roster[side] + 1] = id
-					owner[a] = side
 				end
 			end
 		end
 	end
-	-- never leave a side without types
-	for _, side in ipairs{PLAYER, AI} do
-		if #roster[side] == 0 then
-			for _, a in ipairs(fams) do
-				if not owner[a] then
-					owner[a] = side
-					roster[side][1] = a + 1
-					break
-				end
-			end
-		end
-	end
-	-- load the planned palettes now, so manual buys can't take their slots
+	-- load the palettes now, so nothing else can take their slots
 	if trusted then
 		for p in pairs(counted) do
 			pcall(Game.LoadPalette, p)
@@ -1219,8 +1211,33 @@ end
 ---------------------------------------------------------------------------
 -- events
 
+---------------------------------------------------------------------------
+-- Battle rule: elements decide monster-vs-monster hits.
+-- MAW cuts every monster-on-monster hit to a third of the attacker's damage,
+-- divides it by the target's physical resistance, and later (its final
+-- resistance stage) divides it again by the resistance matching the attack's
+-- element. During a battle the physical-only step is dropped, so a hit is
+-- divided only by the resistance for its own element: fire by fire, physical
+-- by physical. Everything else in MAW's damage chain runs as usual.
+
+local function elementalHits(t)
+	local data = t.Hit
+	if C.ELEMENTAL_HITS and data and data.Monster and B.Active() then
+		t.Result = getMonsterDamage(data.Monster)/3
+	end
+end
+
+local function registerElementalHits()
+	local pipe = MawCore and MawCore.Damage and MawCore.Damage.pipe
+	if pipe and not B.elementalHitsOn then
+		-- joins MAW's monster-vs-monster stage, after MAW's own handler
+		B.elementalHitsOn = pcall(pipe.on, pipe, "monster-vs-monster", "battlemap-elemental-hits", elementalHits)
+	end
+end
+
 function events.GameInitialized2()
 	wrapGetters()
+	registerElementalHits()
 end
 
 function events.LoadMap()

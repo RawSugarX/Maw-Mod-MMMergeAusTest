@@ -47,19 +47,37 @@ local function fmt(n)
 	end
 end
 
+-- during a battle: your team's 5 families; otherwise every family
+local listKey
+local function sourceFamilies()
+	local team = B.Active() and B.TeamFamilies(1)
+	if not team then
+		return B.Families(), "all"
+	end
+	local out = {}
+	for _, a in ipairs(team) do
+		out[#out + 1] = {B = a + 1, Name = Game.MonstersTxt[a + 1].Name}
+	end
+	return out, table.concat(team, ",")
+end
+
 local function families()
+	local src, key = sourceFamilies()
+	if key ~= listKey then
+		list, listKey = nil, key
+	end
 	if not list then
 		list = {}
 		if not sel.filter then
 			list[1] = {Random = true, Name = "Random monster"}
 		end
-		for _, f in ipairs(B.Families()) do
+		for _, f in ipairs(src) do
 			if not sel.filter or f.Name:lower():find(sel.filter, 1, true) then
 				list[#list + 1] = f
 			end
 		end
 		if #list == 0 then
-			list = B.Families()
+			list = src
 			msg = "No monster matches that name."
 		end
 		sel.fam = math.min(math.max(sel.fam, 1), #list)
@@ -83,9 +101,13 @@ end
 
 -- a stable type for showing name and price (random tier shows as B)
 local function shownId()
-	local f = families()[sel.fam]
+	local fams = families()
+	local f = fams[sel.fam]
+	if f.Random then
+		f = fams[2] or {B = 2}	-- show a team monster's price as the guide
+	end
 	local t = (sel.tier >= 1) and sel.tier or 2
-	return (f.Random and 2 or f.B) - 2 + t
+	return f.B - 2 + t
 end
 
 local function tierName(id)
@@ -341,7 +363,7 @@ function events.MultiplayerInitialized()
 			local note = ""
 			if not random then
 				if B.MeleeOnly(id) then
-					note = note .. "  melee: x2 HP"
+					note = note .. ("  melee: x%g HP"):format(B.Config.MELEE_HP_MULT)
 				end
 				if sel.tier ~= 0 and B.Active() then
 					if B.LookOwner(id) == 2 then

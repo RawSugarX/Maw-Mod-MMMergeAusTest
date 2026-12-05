@@ -24,13 +24,19 @@ To remove it, delete the two files.
   gold for 15 level-10 monsters, and the poorer side is topped up to match. Both
   sides' gold then turns into random monsters costing 2% of the total value each.
 - **Income:** every 10 s each side earns gold for the share of the floor it
-  controls (closest unit, within firing range), plus 3% interest on its gold.
+  controls (closest unit, within firing range), plus 10% interest on its gold.
 - **The AI** buys a random monster every 15 s, and when one of your monsters
   dies near your units it spawns one there. The more of the map it holds, the
   less it spends.
-- **Each side has its own set of monster families**, so you can tell them apart,
-  and no monster turns grey from running out of colour palettes.
-- Monsters with no ranged attack get double HP.
+- **Teams:** each battle, one side gets Unicorn, Acidic Ooze, Specter, Sapphire Ooze
+  and Queen Medusa, the other Medusa Enchantress, Terror, Sylph, Juggernaut and
+  Fire Spirit (picked at random). The ten form a ring where each has the edge over
+  the next: Unicorn > Medusa Enchantress > Acidic Ooze > Terror > Specter > Sylph >
+  Sapphire Ooze > Juggernaut > Queen Medusa > Fire Spirit > Unicorn. Each side has
+  its own colours, so you can tell them apart, and no monster turns grey.
+- Monsters with no ranged attack get 1.25× HP.
+- When battle monsters hit each other, only the resistance of the attack's element
+  counts (MAW otherwise applies physical resistance on top).
 - Your monsters are friendly and have a small collision size so you can squeeze past.
 - **Win:** hold 99% of the map, or kill every AI monster while the AI can't
   afford a new one. **Lose:** all your boulders fall.
